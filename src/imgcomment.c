@@ -1,8 +1,9 @@
 /*
- * ImgComment.exe — Excel 图片批注工具 (v1.3.0)
+ * ImgComment.exe — Excel 图片批注工具 (v1.3.1)
  *
  * v1.3：新增自动更新。启动后后台检查一次，也可点窗口里的「检查更新」手动检查；
  *       发现新版本时询问（是=立即更新 / 否=跳过此版本 / 取消=稍后再说）。
+ * v1.3.1：运行日志超过 512KB 时自动轮转为 .old，避免长期使用后无限增长。
  *
  * 更新地址在编译时注入，仓库里默认是空的（编译出的程序不联网、不会检查更新）：
  *   -DAPP_UPDATE_URL=L"https://<服务器>/api/software/<id>/latest"
@@ -36,7 +37,7 @@
 #include <stdarg.h>
 #include <string.h>
 
-#define APP_VERSION     L"1.3.0"
+#define APP_VERSION     L"1.3.1"
 #ifndef APP_UPDATE_URL
 #define APP_UPDATE_URL  L""          /* 仓库默认留空：不联网、不检查更新；编译时 -DAPP_UPDATE_URL=L"https://..." 注入 */
 #endif
@@ -56,10 +57,18 @@ static HWND g_status = NULL;
 static FILE *g_log = NULL;
 static void log_open(void)
 {
-    WCHAR p[MAX_PATH];
+    WCHAR p[MAX_PATH], old[MAX_PATH];
+    WIN32_FILE_ATTRIBUTE_DATA fa;
     if(g_log) return;
     GetTempPathW(MAX_PATH, p);
     wcscat(p, L"imgcomment_debug.log");
+    /* 日志超过 512KB 就轮转成 .old，避免长期使用后无限增长 */
+    if(GetFileAttributesExW(p, GetFileExInfoStandard, &fa) &&
+       ((((DWORDLONG)fa.nFileSizeHigh << 32) | fa.nFileSizeLow) > (512u * 1024u))) {
+        swprintf(old, MAX_PATH, L"%ls.old", p);
+        DeleteFileW(old);
+        MoveFileW(p, old);
+    }
     g_log = _wfopen(p, L"ab");
 }
 static void log_msg(const WCHAR *fmt, ...)
